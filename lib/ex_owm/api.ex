@@ -2,8 +2,14 @@ defmodule ExOwm.Api do
   @moduledoc """
   This module contains functions for interacting with the OpenWeatherMap API.
   It builds request URLs, makes API calls using Req, and parses responses.
+
+  Request options, including `:req_options`, are documented in `ExOwm`.
   """
-  alias ExOwm.{RequestURL, Location}
+  alias ExOwm.{Location, RequestURL}
+
+  @retry_statuses [408, 500, 502, 503, 504]
+  @retry_transport_reasons [:timeout, :econnrefused, :closed]
+  @reserved_req_options [:method, :url, :params]
 
   @doc """
   Builds a request URL based on the given parameters, calls the OWM API,
@@ -17,36 +23,61 @@ defmodule ExOwm.Api do
 
   ## Returns
 
-    - `{:ok, map}`: The parsed JSON response.
+    - `{:ok, map | list}`: The parsed JSON response.
     - `{:error, term}`: An error atom.
     - `{:error, term, term}`: An error tuple containing the error type and the response.
   """
   @spec send_and_parse_request(atom, Location.t(), keyword) ::
-          {:ok, map} | {:error, term} | {:error, term, term}
+          {:ok, map | list} | {:error, term} | {:error, term, term}
   def send_and_parse_request(api_call_type, %Location{} = location, opts) do
     api_call_type
-    |> RequestURL.build_url(location, opts)
-    |> call_api()
+    |> RequestURL.build_request(location, opts)
+    |> request(opts)
   end
 
-  @spec call_api(String.t()) :: {:ok, map} | {:error, term} | {:error, term, term}
-  defp call_api(url) do
-    case Req.get(url) do
-      {:ok, %Req.Response{status: 200} = response} ->
-        handle_success_response(response)
+  @doc false
+  @spec request(RequestURL.request(), keyword) ::
+          {:ok, map | list} | {:error, term} | {:error, term, term}
+  def request(%{base_url: base_url, path: path, params: params}, opts) do
+    [
+      method: :get,
+      base_url: base_url,
+      url: path,
+      params: params ++ RequestURL.api_key_params(),
+      retry: &retry?/2
+    ]
+    |> Keyword.merge(reject_reserved!(Application.get_env(:ex_owm, :req_options, [])))
+    |> Keyword.merge(reject_reserved!(Keyword.get(opts, :req_options, [])))
+    |> Req.request()
+    |> handle_response()
+  end
 
-      {:ok, %Req.Response{status: status, body: body}} when status in [400, 401, 404] ->
-        handle_error_response(status, body)
+  defp reject_reserved!(req_options) do
+    case req_options |> Keyword.take(@reserved_req_options) |> Keyword.keys() do
+      [] ->
+        req_options
 
-      {:ok, %Req.Response{status: status} = response} ->
-        {:error, :unknown_api_response, %{status: status, response: response}}
-
-      {:error, exception} ->
-        {:error, exception}
+      keys ->
+        raise ArgumentError,
+              ":req_options must not set #{inspect(keys)}: ExOwm sets the request " <>
+                "method, URL and query parameters itself"
     end
   end
 
-  defp handle_success_response(%Req.Response{body: body}) when is_map(body), do: {:ok, body}
+  defp handle_response({:ok, %Req.Response{status: 200} = response}),
+    do: handle_success_response(response)
+
+  defp handle_response({:ok, %Req.Response{status: status, body: body}})
+       when status in [400, 401, 404],
+       do: handle_error_response(status, body)
+
+  defp handle_response({:ok, %Req.Response{status: status} = response}),
+    do: {:error, :unknown_api_response, %{status: status, response: response}}
+
+  defp handle_response({:error, exception}), do: {:error, exception}
+
+  defp handle_success_response(%Req.Response{body: body}) when is_map(body) or is_list(body),
+    do: {:ok, body}
 
   defp handle_success_response(%Req.Response{body: body}) when is_binary(body) do
     case Jason.decode(body) do
@@ -67,4 +98,13 @@ defmodule ExOwm.Api do
       {:error, _} -> %{"error" => body}
     end
   end
+
+  defp parse_error_body(body), do: %{"error" => body}
+
+  defp retry?(_request, %Req.Response{status: status}), do: status in @retry_statuses
+
+  defp retry?(_request, %Req.TransportError{reason: reason}),
+    do: reason in @retry_transport_reasons
+
+  defp retry?(_request, _response_or_exception), do: false
 end

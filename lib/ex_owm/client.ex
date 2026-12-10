@@ -3,26 +3,59 @@ defmodule ExOwm.Client do
   Unified client for making OpenWeatherMap API requests.
 
   This module replaces the old Coordinator/Worker pattern with a simpler
-  approach using direct function calls and Task.async_stream for batching.
+  approach using direct function calls and `Task.Supervisor.async_stream/4`
+  for batching.
   """
 
-  alias ExOwm.{Api, Location}
+  require Logger
+
+  alias ExOwm.{Api, Cache, Location, RequestURL}
+
+  @endpoints %{
+    current_weather: :get_current_weather,
+    one_call: :get_weather,
+    one_call_v3: :get_weather_v3,
+    forecast_5day: :get_five_day_forecast,
+    forecast_hourly: :get_hourly_forecast,
+    forecast_16day: :get_sixteen_day_forecast,
+    forecast_30day: :get_thirty_day_forecast,
+    historical: :get_historical_weather,
+    historical_v3: :get_historical_weather_v3,
+    day_summary: :get_day_summary,
+    weather_overview: :get_weather_overview,
+    weather_history: :get_weather_history,
+    air_pollution: :get_air_pollution,
+    air_pollution_forecast: :get_air_pollution_forecast,
+    air_pollution_history: :get_air_pollution_history,
+    geocode: :geocode_direct,
+    geocode_zip: :geocode_zip,
+    reverse_geocode: :geocode_reverse
+  }
+
+  @default_batch_timeout 30_000
 
   @type endpoint ::
           :current_weather
           | :one_call
+          | :one_call_v3
           | :forecast_5day
           | :forecast_hourly
           | :forecast_16day
+          | :forecast_30day
           | :historical
+          | :historical_v3
+          | :day_summary
+          | :weather_overview
+          | :weather_history
           | :air_pollution
           | :air_pollution_forecast
           | :air_pollution_history
           | :geocode
+          | :geocode_zip
           | :reverse_geocode
 
   @type options :: keyword()
-  @type result :: {:ok, map()} | {:error, term()} | {:error, term(), term()}
+  @type result :: {:ok, map() | [map()]} | {:error, term()} | {:error, term(), term()}
 
   @doc """
   Fetches weather data for a single location.
@@ -39,24 +72,26 @@ defmodule ExOwm.Client do
     * `{:error, reason}` - API error (not_found, bad_request, etc.)
     * `{:error, reason, details}` - API error with response details
 
+  Only successful results are cached. The cache key is built from the endpoint and every
+  query parameter sent upstream (location, `units`, `lang`, `cnt`, `start`/`end`, ...),
+  so calls that ask for different data never share a cache entry.
   """
   @spec fetch(endpoint(), Location.t() | map(), options()) :: result()
   def fetch(endpoint, location, opts \\ [])
 
   def fetch(endpoint, %Location{} = location, opts) do
-    api_type = endpoint_to_api_type(endpoint)
+    request = RequestURL.build_request(endpoint_to_api_type(endpoint), location, opts)
     metadata = %{endpoint: endpoint, location: location}
 
     if cache_enabled?() do
-      fetch_with_cache(endpoint, api_type, location, opts, metadata)
+      fetch_with_cache(endpoint, request, opts, metadata)
     else
-      fetch_without_cache(api_type, location, opts, metadata)
+      span(metadata, :disabled, fn -> Api.request(request, opts) end)
     end
   end
 
   def fetch(endpoint, location_map, opts) when is_map(location_map) do
-    location = Location.from_map(location_map)
-    fetch(endpoint, location, opts)
+    fetch(endpoint, Location.from_map(location_map), opts)
   end
 
   @doc """
@@ -66,20 +101,28 @@ defmodule ExOwm.Client do
 
     * `endpoint` - The API endpoint to call
     * `locations` - List of `%ExOwm.Location{}` structs or location maps
-    * `opts` - Request options
+    * `opts` - Request options. Besides the request options, accepts:
+      * `:max_concurrency` - maximum number of requests in flight for this batch
+        (default: `System.schedulers_online() * 2`)
+      * `:timeout` - time in milliseconds each location may take (default: `30_000`)
 
   ## Returns
 
-  List of results, each being `{:ok, data}` or `{:error, reason}`.
+  A list with one result per location, in the order of `locations`. A location whose
+  task times out yields `{:error, {:task_exit, :timeout}}`; one whose task crashes (for
+  example an invalid location map) yields `{:error, {:task_exit, reason}}` and is logged.
+  Neither affects the other locations or the calling process.
 
+  The tasks are linked to the calling process: if it exits during the batch, the tasks
+  still running are killed, so they send no further requests and cache nothing.
   """
   @spec fetch_batch(endpoint(), [Location.t() | map()], options()) :: [result()]
   def fetch_batch(endpoint, locations, opts \\ []) do
-    locations
-    |> Task.async_stream(
-      fn location -> fetch(endpoint, location, opts) end,
-      max_concurrency: System.schedulers_online() * 2,
-      timeout: 30_000
+    ExOwm.TaskSupervisor
+    |> Task.Supervisor.async_stream(locations, &fetch_in_task(endpoint, &1, opts),
+      max_concurrency: Keyword.get(opts, :max_concurrency, System.schedulers_online() * 2),
+      timeout: Keyword.get(opts, :timeout, @default_batch_timeout),
+      on_timeout: :kill_task
     )
     |> Enum.map(fn
       {:ok, result} -> result
@@ -88,73 +131,76 @@ defmodule ExOwm.Client do
   end
 
   @doc false
+  @spec endpoints() :: [endpoint()]
+  def endpoints, do: Map.keys(@endpoints)
+
+  @doc false
   @spec endpoint_to_api_type(endpoint()) :: atom()
-  def endpoint_to_api_type(:current_weather), do: :get_current_weather
-  def endpoint_to_api_type(:one_call), do: :get_weather
-  def endpoint_to_api_type(:forecast_5day), do: :get_five_day_forecast
-  def endpoint_to_api_type(:forecast_hourly), do: :get_hourly_forecast
-  def endpoint_to_api_type(:forecast_16day), do: :get_sixteen_day_forecast
-  def endpoint_to_api_type(:historical), do: :get_historical_weather
-  def endpoint_to_api_type(:air_pollution), do: :get_air_pollution
-  def endpoint_to_api_type(:air_pollution_forecast), do: :get_air_pollution_forecast
-  def endpoint_to_api_type(:air_pollution_history), do: :get_air_pollution_history
-  def endpoint_to_api_type(:geocode), do: :geocode_direct
-  def endpoint_to_api_type(:reverse_geocode), do: :geocode_reverse
+  def endpoint_to_api_type(endpoint), do: Map.fetch!(@endpoints, endpoint)
+
+  # Batch tasks are linked to the caller, so a crash must not escape the task body.
+  defp fetch_in_task(endpoint, location, opts) do
+    fetch(endpoint, location, opts)
+  catch
+    kind, reason ->
+      stacktrace = strip_frame_args(__STACKTRACE__)
+
+      Logger.error(
+        "ExOwm #{endpoint} batch task failed: " <> Exception.format(kind, reason, stacktrace)
+      )
+
+      {:error, {:task_exit, task_exit_reason(kind, reason, stacktrace)}}
+  end
+
+  # Frame arguments can hold the request (and its `appid` query param), so keep only arities.
+  defp strip_frame_args(stacktrace) do
+    Enum.map(stacktrace, fn
+      {module, function, args, location} when is_list(args) ->
+        {module, function, length(args), location}
+
+      frame ->
+        frame
+    end)
+  end
+
+  defp task_exit_reason(:error, reason, stacktrace), do: {reason, stacktrace}
+  defp task_exit_reason(:exit, reason, _stacktrace), do: reason
+  defp task_exit_reason(:throw, reason, stacktrace), do: {{:nocatch, reason}, stacktrace}
 
   defp cache_enabled? do
     Application.get_env(:ex_owm, :cache_enabled, true)
   end
 
-  defp fetch_with_cache(endpoint, api_type, location, opts, metadata) do
-    ttl = get_ttl(endpoint, opts)
-    cache_key = build_cache_key(endpoint, location)
+  defp fetch_with_cache(endpoint, request, opts, metadata) do
+    cache_key = {endpoint, request.path, request.params}
 
-    case ExOwm.Cache.get(cache_key) do
+    case Cache.get(cache_key) do
       nil ->
-        emit_telemetry_start(metadata, :miss)
-        {result, duration} = execute_request(api_type, location, opts)
-        emit_telemetry_stop(metadata, result, duration)
-        ExOwm.Cache.put(cache_key, result, ttl: ttl)
-        result
+        span(metadata, :miss, fn ->
+          request
+          |> Api.request(opts)
+          |> cache_success(cache_key, get_ttl(endpoint, opts))
+        end)
 
       cached_result ->
-        emit_telemetry_start(metadata, :hit)
-        cached_result
+        span(metadata, :hit, fn -> cached_result end)
     end
   end
 
-  defp fetch_without_cache(api_type, location, opts, metadata) do
-    emit_telemetry_start(metadata, :disabled)
-    {result, duration} = execute_request(api_type, location, opts)
-    emit_telemetry_stop(metadata, result, duration)
+  defp cache_success({:ok, _data} = result, cache_key, ttl) do
+    Cache.put(cache_key, result, ttl: ttl)
     result
   end
 
-  defp build_cache_key(endpoint, location) do
-    "#{endpoint}:#{inspect(location)}"
-  end
+  defp cache_success(error, _cache_key, _ttl), do: error
 
-  defp execute_request(api_type, location, opts) do
-    start_time = System.monotonic_time()
-    result = Api.send_and_parse_request(api_type, location, opts)
-    duration = System.monotonic_time() - start_time
-    {result, duration}
-  end
+  defp span(metadata, cache_status, fun) do
+    metadata = Map.put(metadata, :cache, cache_status)
 
-  defp emit_telemetry_start(metadata, cache_status) do
-    :telemetry.execute(
-      [:ex_owm, :request, :start],
-      %{system_time: System.system_time()},
-      Map.put(metadata, :cache, cache_status)
-    )
-  end
-
-  defp emit_telemetry_stop(metadata, result, duration) do
-    :telemetry.execute(
-      [:ex_owm, :request, :stop],
-      %{duration: duration},
-      metadata |> Map.put(:cache, :miss) |> Map.put(:result, result)
-    )
+    :telemetry.span([:ex_owm, :request], metadata, fn ->
+      result = fun.()
+      {result, Map.put(metadata, :result, result)}
+    end)
   end
 
   defp get_ttl(endpoint, opts) do
@@ -171,9 +217,15 @@ defmodule ExOwm.Client do
 
   defp default_ttl_by_endpoint(:current_weather), do: :timer.minutes(10)
   defp default_ttl_by_endpoint(:one_call), do: :timer.minutes(10)
+  defp default_ttl_by_endpoint(:one_call_v3), do: :timer.minutes(10)
   defp default_ttl_by_endpoint(:forecast_5day), do: :timer.hours(1)
   defp default_ttl_by_endpoint(:forecast_hourly), do: :timer.hours(1)
   defp default_ttl_by_endpoint(:forecast_16day), do: :timer.hours(6)
+  defp default_ttl_by_endpoint(:forecast_30day), do: :timer.hours(6)
   defp default_ttl_by_endpoint(:historical), do: :timer.hours(24)
+  defp default_ttl_by_endpoint(:historical_v3), do: :timer.hours(1)
+  defp default_ttl_by_endpoint(:day_summary), do: :timer.hours(1)
+  defp default_ttl_by_endpoint(:weather_overview), do: :timer.hours(1)
+  defp default_ttl_by_endpoint(:weather_history), do: :timer.hours(24)
   defp default_ttl_by_endpoint(_), do: :timer.minutes(10)
 end

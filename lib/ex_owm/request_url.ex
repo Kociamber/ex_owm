@@ -9,7 +9,8 @@ defmodule ExOwm.RequestURL do
 
   @api_hosts %{
     regular: "api.openweathermap.org",
-    pro: "pro.openweathermap.org"
+    pro: "pro.openweathermap.org",
+    history: "history.openweathermap.org"
   }
 
   @api_paths %{
@@ -18,13 +19,32 @@ defmodule ExOwm.RequestURL do
     get_five_day_forecast: {:regular, "/data/2.5/forecast"},
     get_hourly_forecast: {:pro, "/data/2.5/forecast/hourly"},
     get_sixteen_day_forecast: {:regular, "/data/2.5/forecast/daily"},
+    get_thirty_day_forecast: {:pro, "/data/2.5/forecast/climate"},
     get_historical_weather: {:regular, "/data/2.5/onecall/timemachine"},
+    get_weather_v3: {:regular, "/data/3.0/onecall"},
+    get_historical_weather_v3: {:regular, "/data/3.0/onecall/timemachine"},
+    get_day_summary: {:regular, "/data/3.0/onecall/day_summary"},
+    get_weather_overview: {:regular, "/data/3.0/onecall/overview"},
+    get_weather_history: {:history, "/data/2.5/history/city"},
     get_air_pollution: {:regular, "/data/2.5/air_pollution"},
     get_air_pollution_forecast: {:regular, "/data/2.5/air_pollution/forecast"},
     get_air_pollution_history: {:regular, "/data/2.5/air_pollution/history"},
     geocode_direct: {:regular, "/geo/1.0/direct"},
+    geocode_zip: {:regular, "/geo/1.0/zip"},
     geocode_reverse: {:regular, "/geo/1.0/reverse"}
   }
+
+  # Parameters an endpoint always sends, overriding any caller option with the same name.
+  @fixed_params %{
+    get_weather_history: [{"type", "hour"}]
+  }
+
+  @typedoc false
+  @type request :: %{
+          base_url: String.t(),
+          path: String.t(),
+          params: [{String.t(), String.t()}]
+        }
 
   @doc """
   Builds a complete HTTPS request URL for the OpenWeatherMap API.
@@ -37,35 +57,45 @@ defmodule ExOwm.RequestURL do
 
   ## Returns
 
-    - (String.t()): The constructed HTTPS request URL.
+    - (String.t()): The constructed HTTPS request URL, including the API key.
 
   ## Examples
 
       iex> location = ExOwm.Location.by_city("Warsaw")
       iex> ExOwm.RequestURL.build_url(:get_current_weather, location, units: :metric)
-      "https://api.openweathermap.org/data/2.5/weather?q=Warsaw&units=metric&APPID=..."
+      "https://api.openweathermap.org/data/2.5/weather?q=Warsaw&units=metric&appid=..."
 
   """
   @spec build_url(atom, Location.t(), keyword) :: String.t()
   def build_url(api_call_type, %Location{} = location, opts) do
-    {host_type, path} = @api_paths[api_call_type]
-    host = @api_hosts[host_type]
-    query_params = build_query_params(location, opts)
+    %{base_url: base_url, path: path, params: params} =
+      build_request(api_call_type, location, opts)
 
-    %URI{
-      scheme: "https",
-      host: host,
-      path: path,
-      query: URI.encode_query(query_params)
-    }
-    |> URI.to_string()
+    "#{base_url}#{path}?#{URI.encode_query(params ++ api_key_params())}"
   end
 
-  defp build_query_params(location, opts) do
-    []
-    |> add_location_params(location)
-    |> add_optional_params(opts)
-    |> add_api_key()
+  @doc false
+  @spec build_request(atom, Location.t(), keyword) :: request()
+  def build_request(api_call_type, %Location{} = location, opts) do
+    {host_type, path} = Map.fetch!(@api_paths, api_call_type)
+    fixed_params = Map.get(@fixed_params, api_call_type, [])
+    fixed_keys = Enum.map(fixed_params, &elem(&1, 0))
+
+    params =
+      add_location_params([], location)
+      |> add_optional_params(opts)
+      |> Enum.reject(fn {key, _value} -> key in fixed_keys end)
+      |> Enum.concat(fixed_params)
+      |> Enum.map(fn {key, value} -> {key, to_string(value)} end)
+      |> Enum.sort()
+
+    %{base_url: "https://" <> Map.fetch!(@api_hosts, host_type), path: path, params: params}
+  end
+
+  @doc false
+  @spec api_key_params() :: [{String.t(), String.t()}]
+  def api_key_params do
+    [{"appid", to_string(Application.get_env(:ex_owm, :api_key))}]
   end
 
   defp add_location_params(params, %Location{type: :city, city: city, country: nil}),
@@ -100,6 +130,9 @@ defmodule ExOwm.RequestURL do
     |> add_optional_param(opts, :q, &to_string/1)
     |> add_optional_param(opts, :start, &to_string/1)
     |> add_optional_param(opts, :end, &to_string/1)
+    |> add_optional_param(opts, :exclude, &map_exclude/1)
+    |> add_optional_param(opts, :date, &map_date/1)
+    |> add_optional_param(opts, :tz, &to_string/1)
   end
 
   defp add_optional_param(params, opts, key, mapper) do
@@ -114,10 +147,13 @@ defmodule ExOwm.RequestURL do
 
   defp map_mode(:xml), do: "xml"
 
+  defp map_units(:standard), do: "standard"
   defp map_units(:metric), do: "metric"
   defp map_units(:imperial), do: "imperial"
 
-  defp add_api_key(params) do
-    [{"APPID", Application.get_env(:ex_owm, :api_key)} | params]
-  end
+  defp map_exclude(parts) when is_list(parts), do: Enum.map_join(parts, ",", &to_string/1)
+  defp map_exclude(parts) when is_binary(parts), do: parts
+
+  defp map_date(%Date{} = date), do: Date.to_iso8601(date)
+  defp map_date(date) when is_binary(date), do: date
 end
