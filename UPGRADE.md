@@ -1,3 +1,59 @@
+# Upgrading from 2.0.0 to 2.1.0
+
+No code changes are required. Behaviour that changed:
+
+- **Cache keys include request options.** Calls that differ only in `units`, `lang`, `cnt`,
+  time ranges, `limit` and similar options used to share one cache entry, so the second
+  call returned data for the first call's options. They are now cached separately, which
+  can mean more API calls if you relied on that sharing.
+- **Errors are no longer cached.** After a timeout, 429 or 5xx the next call goes to the API
+  instead of returning the cached error for the TTL (up to 24 hours).
+- **Batches no longer crash the caller.** A location that times out or raises returns
+  `{:error, {:task_exit, reason}}` in its own position. Before, it terminated the calling
+  process. If the caller exits during a batch, the requests still in flight are stopped
+  with it, as before. `:max_concurrency` and `:timeout` can be passed to batch functions.
+- **HTTP 429 is not retried.** Req used to retry it 3 times, spending more quota. 5xx and
+  transport errors are still retried.
+- **Telemetry is paired.** Every `[:ex_owm, :request, :start]` now has a matching `:stop`,
+  including cache hits (`cache: :hit`), and `:stop` reports the same `cache` value as `:start`
+  (it used to say `:miss` when the cache was disabled). Exceptions raised while sending the
+  request emit `[:ex_owm, :request, :exception]`; invalid options (e.g. `units: :kelvin`)
+  raise before `:start` and emit no event. If you counted `:stop` events as HTTP requests,
+  count only those with `cache: :miss` or `cache: :disabled`.
+- **Cache eviction defaults apply in host applications.** Without `config :ex_owm, ExOwm.Cache`,
+  the cache previously never evicted entries. It now defaults to 1,000 entries, 20 MB and
+  hourly garbage collection.
+- **The API key is sent as `appid`**, the name used in the OpenWeatherMap documentation (was `APPID`).
+- `units: :standard` and `geocode/2` / `reverse_geocode/3` work. They used to raise.
+
+New functions: `one_call_v3/2`, `historical_v3/2`, `day_summary/2`, `weather_overview/2`
+(One Call API 3.0), `forecast_30day/2`, `weather_history/2` (History API), their `*_batch/2`
+variants, and `geocode_zip/2`.
+
+## Moving off One Call API 2.5
+
+`one_call/2` and `historical/2` keep calling One Call API 2.5, which OpenWeatherMap deprecated
+in June 2024. ExOwm does not switch them to 3.0 for you, because 3.0 needs a separate
+"One Call API" subscription that is billed per call, and the timemachine response is shaped
+differently:
+
+| 2.5 (deprecated) | 3.0 | Response change |
+|---|---|---|
+| `one_call/2` | `one_call_v3/2` | Same top-level keys (`current`, `minutely`, `hourly`, `daily`, `alerts`) |
+| `historical/2` | `historical_v3/2` | Weather for the timestamp is `data` (a one-element list); no `current`/`hourly` |
+| - | `day_summary/2`, `weather_overview/2` | New |
+
+```elixir
+# Before
+{:ok, %{"current" => current}} = ExOwm.historical(location)
+
+# After
+{:ok, %{"data" => [current]}} = ExOwm.historical_v3(location)
+```
+
+For hourly history over a period, `weather_history/2` (History API, Professional plan and
+above) is an alternative that does not use One Call.
+
 # Upgrading to v2.0
 
 ExOwm v2.0 is a major refactor with breaking changes. Your v1.x code will still work with deprecation warnings, but you should migrate to the new API for better performance and cleaner code.
@@ -94,37 +150,46 @@ results = ExOwm.current_weather_batch(locations)
 
 ## Error Handling
 
-Error tuples are now consistent:
+Results are `{:ok, data}`, `{:error, reason}` or `{:error, reason, details}`:
 
 ```elixir
-# v2.0 errors
-{:ok, data}                           # Success
-{:error, :not_found}                  # Simple error
-{:error, :api_key_invalid, details}   # Error with details
-{:error, :request_failed, reason}     # HTTP error
+{:ok, data}                                                  # Success
+{:error, :not_found, body}                                   # HTTP 404
+{:error, :bad_request, body}                                 # HTTP 400
+{:error, :api_key_invalid, body}                             # HTTP 401
+{:error, :unknown_api_response, %{status: s, response: r}}   # any other status (403, 429, 5xx)
+{:error, %Req.TransportError{}}                              # timeout, connection refused
+{:error, {:json_decode_error, reason}}                       # 200 with a non-JSON body
 ```
 
-Handle errors properly:
+In v1.x the details of 400/401/404 errors were `{:ok, body}`; in v2.0 they are the decoded
+`body` map itself.
+
+Handle both tuple sizes, or a 3-element error raises `CaseClauseError`:
 
 ```elixir
 case ExOwm.current_weather(location) do
-  {:ok, data} -> 
+  {:ok, data} ->
     process_weather(data)
-    
-  {:error, :not_found, details} -> 
+
+  {:error, :not_found, details} ->
     Logger.warning("Location not found: #{inspect(details)}")
-    
-  {:error, :api_key_invalid, _} -> 
-    Logger.error("Invalid API key configured")
-    
-  {:error, reason} -> 
+
+  {:error, :api_key_invalid, _} ->
+    Logger.error("Invalid API key or missing subscription")
+
+  {:error, reason, details} ->
+    Logger.error("API error #{inspect(reason)}: #{inspect(details)}")
+
+  {:error, reason} ->
     Logger.error("Request failed: #{inspect(reason)}")
 end
 ```
 
 ## Configuration
 
-No configuration changes needed. Same as v1.x:
+No configuration changes needed. Same as v1.x (the key is read at call time, so
+`config/runtime.exs` works too):
 
 ```elixir
 config :ex_owm, api_key: System.get_env("OWM_API_KEY")
@@ -207,11 +272,16 @@ One Call API 2.5 was deprecated by OpenWeatherMap in June 2024:
 ExOwm.one_call(location)           # One Call 2.5 deprecated
 ExOwm.historical(location)         # Part of One Call 2.5
 
-# Consider using specific endpoint APIs instead
+# One Call API 3.0 (since 2.1, separate subscription)
+ExOwm.one_call_v3(location)
+ExOwm.historical_v3(location)
+
+# Or endpoints available on the free plan
 ExOwm.current_weather(location)    # Current weather only
 ExOwm.forecast_5day(location)      # 5-day forecast
-ExOwm.air_pollution_history(location, start: ts, end: ts)  # Air quality history
 ```
+
+See "Moving off One Call API 2.5" near the top of this guide.
 
 ## Complete Migration Example
 

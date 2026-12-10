@@ -21,7 +21,7 @@ defmodule ExOwm.RequestURLTest do
 
       assert url =~ "https://api.openweathermap.org/data/2.5/weather?"
       assert url =~ "q=Warsaw"
-      assert url =~ "APPID=test_api_key_123"
+      assert url =~ "appid=test_api_key_123"
     end
 
     test "builds URL for city with country" do
@@ -83,7 +83,7 @@ defmodule ExOwm.RequestURLTest do
       assert url =~ "https://api.openweathermap.org/data/2.5/onecall?"
       assert url =~ "lat=52.37"
       assert url =~ "lon=4.89"
-      assert url =~ "APPID=test_api_key_123"
+      assert url =~ "appid=test_api_key_123"
     end
   end
 
@@ -96,7 +96,7 @@ defmodule ExOwm.RequestURLTest do
       assert url =~ "lat=52.37"
       assert url =~ "lon=4.89"
       assert url =~ "dt=1643723400"
-      assert url =~ "APPID=test_api_key_123"
+      assert url =~ "appid=test_api_key_123"
     end
   end
 
@@ -107,7 +107,7 @@ defmodule ExOwm.RequestURLTest do
 
       assert url =~ "https://api.openweathermap.org/data/2.5/forecast?"
       assert url =~ "q=Warsaw"
-      assert url =~ "APPID=test_api_key_123"
+      assert url =~ "appid=test_api_key_123"
     end
 
     test "builds URL for hourly forecast" do
@@ -146,11 +146,11 @@ defmodule ExOwm.RequestURLTest do
   end
 
   describe "build_url/3 parameter handling" do
-    test "includes APPID parameter" do
+    test "includes appid parameter" do
       location = Location.by_city("Warsaw")
       url = RequestURL.build_url(:get_current_weather, location, [])
 
-      assert url =~ "APPID=test_api_key_123"
+      assert url =~ "appid=test_api_key_123"
     end
 
     test "includes type parameter when provided" do

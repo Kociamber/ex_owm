@@ -6,7 +6,7 @@ defmodule ExOwm.Mixfile do
     [
       app: :ex_owm,
       name: "ExOwm",
-      version: "2.0.0",
+      version: "2.1.0",
       elixir: "~> 1.17",
       description: "OpenWeatherMap API Elixir client.",
       source_url: @github_url,
@@ -14,13 +14,15 @@ defmodule ExOwm.Mixfile do
       package: [
         maintainers: ["Rafał Kociszewski", "Joe Eifert"],
         licenses: ["MIT"],
-        links: %{"GitHub" => @github_url}
+        links: %{"GitHub" => @github_url},
+        files: ~w(lib mix.exs README.md LICENSE.md CHANGELOG.md UPGRADE.md .formatter.exs)
       ],
       dialyzer: [
         plt_file: {:no_warn, "priv/plts/project.plt"},
         format: :dialyxir,
         paths: ["_build/dev/lib/ex_owm/ebin"]
       ],
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       docs: [
@@ -37,6 +39,9 @@ defmodule ExOwm.Mixfile do
       mod: {ExOwm.Application, []}
     ]
   end
+
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
 
   # Run "mix help deps" to learn about dependencies.
   defp deps do

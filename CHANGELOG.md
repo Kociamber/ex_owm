@@ -1,5 +1,60 @@
 # Changelog
 
+## 2.1.0 - 10-12-2026
+
+See [UPGRADE.md](UPGRADE.md) for the behaviour changes.
+
+### Fixed
+
+- Cache keys now include every query parameter sent upstream (`units`, `lang`, `cnt`,
+  `exclude`, `date`, `start`/`end`, `limit`, ...). Before, a second call with different
+  options for the same location returned the first call's cached data.
+- Only successful results are cached. Timeouts, 429 and 5xx responses used to be cached for
+  the full TTL (up to 24 hours), so later calls failed even after the API recovered.
+- Batch functions no longer terminate the calling process when one location times out or
+  raises (e.g. an invalid location map). The failure is returned as
+  `{:error, {:task_exit, reason}}` in that location's position. As in 2.0.0, tasks still
+  running when the calling process exits are killed with it.
+- `geocode/2` and `reverse_geocode/3` raised `FunctionClauseError` on every successful
+  response, because the response is a JSON array.
+- `units: :standard`, documented as supported, raised `FunctionClauseError`.
+- Telemetry: cache hits now emit a `:stop` event, `:stop` reports the same `cache` value as
+  `:start` (it said `:miss` when the cache was disabled), and exceptions raised while
+  sending the request emit `[:ex_owm, :request, :exception]` (via `:telemetry.span/3`).
+  Invalid options and location maps raise before `:start` and emit no event.
+- The cache had no eviction when ExOwm was used as a dependency, because the settings
+  lived only in the library's own `config/config.exs`. They are now defaults in code
+  (1,000 entries, 20 MB, hourly GC), overridable with `config :ex_owm, ExOwm.Cache, ...`.
+  The backend stays `:ets`, the one host applications used in 2.0.0.
+- HTTP 429 is no longer retried by Req, which spent 3 more calls of an exhausted quota.
+- The Hex package no longer includes the 3.8 MB Dialyzer PLT from `priv/plts`, and now
+  includes `UPGRADE.md`, which the README links to.
+- README and UPGRADE error-handling examples raised `CaseClauseError` for 3-element errors;
+  UPGRADE listed error shapes the library never returns.
+
+### Added
+
+- One Call API 3.0: `one_call_v3/2`, `historical_v3/2` (timemachine), `day_summary/2`,
+  `weather_overview/2`, with `*_batch/2` variants. One Call 2.5 functions are unchanged.
+- `forecast_30day/2` and `forecast_30day_batch/2`: 30 day climatic forecast.
+- `weather_history/2` and `weather_history_batch/2`: hourly History API.
+- `geocode_zip/2`: zip/post code to coordinates.
+- Options `:exclude`, `:date` and `:tz`.
+- `:req_options`, as config and per call, passed to Req (timeouts, retries, proxies,
+  `Req.Test` stubs in host application tests). `:method`, `:url` and `:params` are set by
+  ExOwm and raise `ArgumentError`; `:base_url` is not part of the cache key.
+- Batch options `:max_concurrency` and `:timeout`.
+- Local test suite for HTTP requests, cache, batch and telemetry through a Bypass stub,
+  running without an API key.
+
+### Changed
+
+- The API key is sent as `appid`, the parameter name used in the OpenWeatherMap
+  documentation (was `APPID`).
+- Deprecation messages of `one_call`, `historical`, `get_weather` and
+  `get_historical_weather` point to the One Call 3.0 functions.
+- The application supervisor also starts a `Task.Supervisor` named `ExOwm.TaskSupervisor`, used by batch functions.
+
 ## 2.0.0 - 22-01-2026
 
 Major breaking release with significant architectural improvements and API changes. See [UPGRADE.md](UPGRADE.md) for migration guide.
