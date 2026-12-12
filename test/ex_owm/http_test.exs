@@ -4,7 +4,7 @@ defmodule ExOwm.HttpTest do
 
   import ExOwm.TestHelpers
 
-  alias ExOwm.{Fixtures, Location}
+  alias ExOwm.{Client, Endpoint, Fixtures, Location, RequestURL}
 
   setup :setup_owm_stub
 
@@ -62,7 +62,24 @@ defmodule ExOwm.HttpTest do
     {"geocode_zip", &ExOwm.geocode_zip/2, ["E14", [country: "GB"]], "/geo/1.0/zip",
      %{"zip" => "E14,GB"}},
     {"geocode", &ExOwm.geocode/2, ["London,GB", [limit: 2]], "/geo/1.0/direct",
-     %{"q" => "London,GB", "limit" => "2"}}
+     %{"q" => "London,GB", "limit" => "2"}},
+    {"reverse_geocode", &ExOwm.reverse_geocode/3, [52.374031, 4.88969, [limit: 1]],
+     "/geo/1.0/reverse", %{"lat" => "52.374031", "lon" => "4.88969", "limit" => "1"}},
+    {"air_pollution", &ExOwm.air_pollution/2, [@coords, []], "/data/2.5/air_pollution",
+     %{"lat" => "52.374031", "lon" => "4.88969"}},
+    {"air_pollution_forecast", &ExOwm.air_pollution_forecast/2, [@coords, []],
+     "/data/2.5/air_pollution/forecast", %{"lat" => "52.374031", "lon" => "4.88969"}},
+    {"one_call (deprecated)", &Client.fetch/3,
+     [:one_call, @coords, [exclude: "minutely", units: :metric]], "/data/2.5/onecall",
+     %{
+       "lat" => "52.374031",
+       "lon" => "4.88969",
+       "exclude" => "minutely",
+       "units" => "metric"
+     }},
+    {"historical (deprecated)", &Client.fetch/3, [:historical, @coords_with_dt, [units: :metric]],
+     "/data/2.5/onecall/timemachine",
+     %{"lat" => "52.374031", "lon" => "4.88969", "dt" => "1700000000", "units" => "metric"}}
   ]
 
   describe "requests sent for each endpoint" do
@@ -145,8 +162,8 @@ defmodule ExOwm.HttpTest do
       Code.ensure_loaded!(ExOwm)
 
       for endpoint <- ExOwm.Client.endpoints() do
-        api_type = ExOwm.Client.endpoint_to_api_type(endpoint)
-        assert %{path: "/" <> _} = ExOwm.RequestURL.build_request(api_type, @coords_with_dt, [])
+        assert %{path: "/" <> _} =
+                 endpoint |> Endpoint.fetch!() |> RequestURL.build_request(@coords_with_dt, [])
 
         arity = if endpoint == :reverse_geocode, do: 3, else: 2
         assert function_exported?(ExOwm, endpoint, arity), "missing ExOwm.#{endpoint}/#{arity}"

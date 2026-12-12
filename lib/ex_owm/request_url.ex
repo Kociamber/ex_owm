@@ -5,39 +5,7 @@ defmodule ExOwm.RequestURL do
   Uses URI structs to construct proper HTTPS URLs with query parameters.
   """
 
-  alias ExOwm.Location
-
-  @api_hosts %{
-    regular: "api.openweathermap.org",
-    pro: "pro.openweathermap.org",
-    history: "history.openweathermap.org"
-  }
-
-  @api_paths %{
-    get_weather: {:regular, "/data/2.5/onecall"},
-    get_current_weather: {:regular, "/data/2.5/weather"},
-    get_five_day_forecast: {:regular, "/data/2.5/forecast"},
-    get_hourly_forecast: {:pro, "/data/2.5/forecast/hourly"},
-    get_sixteen_day_forecast: {:regular, "/data/2.5/forecast/daily"},
-    get_thirty_day_forecast: {:pro, "/data/2.5/forecast/climate"},
-    get_historical_weather: {:regular, "/data/2.5/onecall/timemachine"},
-    get_weather_v3: {:regular, "/data/3.0/onecall"},
-    get_historical_weather_v3: {:regular, "/data/3.0/onecall/timemachine"},
-    get_day_summary: {:regular, "/data/3.0/onecall/day_summary"},
-    get_weather_overview: {:regular, "/data/3.0/onecall/overview"},
-    get_weather_history: {:history, "/data/2.5/history/city"},
-    get_air_pollution: {:regular, "/data/2.5/air_pollution"},
-    get_air_pollution_forecast: {:regular, "/data/2.5/air_pollution/forecast"},
-    get_air_pollution_history: {:regular, "/data/2.5/air_pollution/history"},
-    geocode_direct: {:regular, "/geo/1.0/direct"},
-    geocode_zip: {:regular, "/geo/1.0/zip"},
-    geocode_reverse: {:regular, "/geo/1.0/reverse"}
-  }
-
-  # Parameters an endpoint always sends, overriding any caller option with the same name.
-  @fixed_params %{
-    get_weather_history: [{"type", "hour"}]
-  }
+  alias ExOwm.{Endpoint, Location}
 
   @typedoc false
   @type request :: %{
@@ -69,16 +37,18 @@ defmodule ExOwm.RequestURL do
   @spec build_url(atom, Location.t(), keyword) :: String.t()
   def build_url(api_call_type, %Location{} = location, opts) do
     %{base_url: base_url, path: path, params: params} =
-      build_request(api_call_type, location, opts)
+      api_call_type |> Endpoint.fetch_by_api_type!() |> build_request(location, opts)
 
     "#{base_url}#{path}?#{URI.encode_query(params ++ api_key_params())}"
   end
 
   @doc false
-  @spec build_request(atom, Location.t(), keyword) :: request()
-  def build_request(api_call_type, %Location{} = location, opts) do
-    {host_type, path} = Map.fetch!(@api_paths, api_call_type)
-    fixed_params = Map.get(@fixed_params, api_call_type, [])
+  @spec build_request(Endpoint.t(), Location.t(), keyword) :: request()
+  def build_request(
+        %{host: host, path: path, fixed_params: fixed_params},
+        %Location{} = location,
+        opts
+      ) do
     fixed_keys = Enum.map(fixed_params, &elem(&1, 0))
 
     params =
@@ -89,7 +59,7 @@ defmodule ExOwm.RequestURL do
       |> Enum.map(fn {key, value} -> {key, to_string(value)} end)
       |> Enum.sort()
 
-    %{base_url: "https://" <> Map.fetch!(@api_hosts, host_type), path: path, params: params}
+    %{base_url: "https://" <> host, path: path, params: params}
   end
 
   @doc false
