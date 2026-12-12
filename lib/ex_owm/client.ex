@@ -9,50 +9,12 @@ defmodule ExOwm.Client do
 
   require Logger
 
-  alias ExOwm.{Api, Cache, Location, RequestURL}
-
-  @endpoints %{
-    current_weather: :get_current_weather,
-    one_call: :get_weather,
-    one_call_v3: :get_weather_v3,
-    forecast_5day: :get_five_day_forecast,
-    forecast_hourly: :get_hourly_forecast,
-    forecast_16day: :get_sixteen_day_forecast,
-    forecast_30day: :get_thirty_day_forecast,
-    historical: :get_historical_weather,
-    historical_v3: :get_historical_weather_v3,
-    day_summary: :get_day_summary,
-    weather_overview: :get_weather_overview,
-    weather_history: :get_weather_history,
-    air_pollution: :get_air_pollution,
-    air_pollution_forecast: :get_air_pollution_forecast,
-    air_pollution_history: :get_air_pollution_history,
-    geocode: :geocode_direct,
-    geocode_zip: :geocode_zip,
-    reverse_geocode: :geocode_reverse
-  }
+  alias ExOwm.{Api, Cache, Endpoint, Location, RequestURL}
 
   @default_batch_timeout 30_000
 
   @type endpoint ::
-          :current_weather
-          | :one_call
-          | :one_call_v3
-          | :forecast_5day
-          | :forecast_hourly
-          | :forecast_16day
-          | :forecast_30day
-          | :historical
-          | :historical_v3
-          | :day_summary
-          | :weather_overview
-          | :weather_history
-          | :air_pollution
-          | :air_pollution_forecast
-          | :air_pollution_history
-          | :geocode
-          | :geocode_zip
-          | :reverse_geocode
+          unquote(Endpoint.names() |> Enum.reverse() |> Enum.reduce(&{:|, [], [&1, &2]}))
 
   @type options :: keyword()
   @type result :: {:ok, map() | [map()]} | {:error, term()} | {:error, term(), term()}
@@ -80,7 +42,7 @@ defmodule ExOwm.Client do
   def fetch(endpoint, location, opts \\ [])
 
   def fetch(endpoint, %Location{} = location, opts) do
-    request = RequestURL.build_request(endpoint_to_api_type(endpoint), location, opts)
+    request = endpoint |> Endpoint.fetch!() |> RequestURL.build_request(location, opts)
     metadata = %{endpoint: endpoint, location: location}
 
     if cache_enabled?() do
@@ -132,11 +94,7 @@ defmodule ExOwm.Client do
 
   @doc false
   @spec endpoints() :: [endpoint()]
-  def endpoints, do: Map.keys(@endpoints)
-
-  @doc false
-  @spec endpoint_to_api_type(endpoint()) :: atom()
-  def endpoint_to_api_type(endpoint), do: Map.fetch!(@endpoints, endpoint)
+  defdelegate endpoints, to: Endpoint, as: :names
 
   # Batch tasks are linked to the caller, so a crash must not escape the task body.
   defp fetch_in_task(endpoint, location, opts) do
@@ -212,20 +170,6 @@ defmodule ExOwm.Client do
 
     Application.get_env(:ex_owm, config_key) ||
       Application.get_env(:ex_owm, :default_ttl) ||
-      default_ttl_by_endpoint(endpoint)
+      Endpoint.fetch!(endpoint).default_ttl
   end
-
-  defp default_ttl_by_endpoint(:current_weather), do: :timer.minutes(10)
-  defp default_ttl_by_endpoint(:one_call), do: :timer.minutes(10)
-  defp default_ttl_by_endpoint(:one_call_v3), do: :timer.minutes(10)
-  defp default_ttl_by_endpoint(:forecast_5day), do: :timer.hours(1)
-  defp default_ttl_by_endpoint(:forecast_hourly), do: :timer.hours(1)
-  defp default_ttl_by_endpoint(:forecast_16day), do: :timer.hours(6)
-  defp default_ttl_by_endpoint(:forecast_30day), do: :timer.hours(6)
-  defp default_ttl_by_endpoint(:historical), do: :timer.hours(24)
-  defp default_ttl_by_endpoint(:historical_v3), do: :timer.hours(1)
-  defp default_ttl_by_endpoint(:day_summary), do: :timer.hours(1)
-  defp default_ttl_by_endpoint(:weather_overview), do: :timer.hours(1)
-  defp default_ttl_by_endpoint(:weather_history), do: :timer.hours(24)
-  defp default_ttl_by_endpoint(_), do: :timer.minutes(10)
 end

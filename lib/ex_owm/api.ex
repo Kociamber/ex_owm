@@ -5,7 +5,7 @@ defmodule ExOwm.Api do
 
   Request options, including `:req_options`, are documented in `ExOwm`.
   """
-  alias ExOwm.{Location, RequestURL}
+  alias ExOwm.{Endpoint, Location, RequestURL}
 
   @retry_statuses [408, 500, 502, 503, 504]
   @retry_transport_reasons [:timeout, :econnrefused, :closed]
@@ -31,6 +31,7 @@ defmodule ExOwm.Api do
           {:ok, map | list} | {:error, term} | {:error, term, term}
   def send_and_parse_request(api_call_type, %Location{} = location, opts) do
     api_call_type
+    |> Endpoint.fetch_by_api_type!()
     |> RequestURL.build_request(location, opts)
     |> request(opts)
   end
