@@ -5,7 +5,7 @@ defmodule ExOwm.Api do
 
   Request options, including `:req_options`, are documented in `ExOwm`.
   """
-  alias ExOwm.{Endpoint, Location, RequestURL}
+  alias ExOwm.{Endpoint, Location, RequestURL, RetryAfter}
 
   @retry_statuses [408, 500, 502, 503, 504]
   @retry_transport_reasons [:timeout, :econnrefused, :closed]
@@ -49,6 +49,8 @@ defmodule ExOwm.Api do
     ]
     |> Keyword.merge(reject_reserved!(Application.get_env(:ex_owm, :req_options, [])))
     |> Keyword.merge(reject_reserved!(Keyword.get(opts, :req_options, [])))
+    |> Req.new()
+    |> Req.Request.prepend_response_steps(ex_owm_retry_after: &RetryAfter.sanitize/1)
     |> Req.request()
     |> handle_response()
   end
@@ -77,15 +79,17 @@ defmodule ExOwm.Api do
 
   defp handle_response({:error, exception}), do: {:error, exception}
 
-  defp handle_success_response(%Req.Response{body: body}) when is_map(body) or is_list(body),
-    do: {:ok, body}
-
   defp handle_success_response(%Req.Response{body: body}) when is_binary(body) do
     case Jason.decode(body) do
-      {:ok, decoded} -> {:ok, decoded}
+      {:ok, decoded} -> json_result(decoded)
       {:error, reason} -> {:error, {:json_decode_error, reason}}
     end
   end
+
+  defp handle_success_response(%Req.Response{body: body}), do: json_result(body)
+
+  defp json_result(data) when is_map(data) or is_list(data), do: {:ok, data}
+  defp json_result(data), do: {:error, {:json_decode_error, {:unexpected_body, data}}}
 
   defp handle_error_response(404, body), do: {:error, :not_found, parse_error_body(body)}
   defp handle_error_response(400, body), do: {:error, :bad_request, parse_error_body(body)}

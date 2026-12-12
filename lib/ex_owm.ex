@@ -68,7 +68,7 @@ defmodule ExOwm do
 
   ## Options
 
-  Sent to OpenWeatherMap (and part of the cache key):
+  Sent to OpenWeatherMap:
 
     * `:units` - `:metric`, `:imperial`, or `:standard` (default: Kelvin)
     * `:lang` - Language code as atom (e.g., `:pl`, `:en`, `:ru`)
@@ -83,7 +83,8 @@ defmodule ExOwm do
 
   Local to ExOwm (never sent upstream):
 
-    * `:ttl` - Cache TTL in milliseconds (overrides default)
+    * `:ttl` - How long to cache the response, in milliseconds. Has no effect unless the
+      [built-in cache](caching.md) is turned on
     * `:req_options` - Extra `Req` options for this call (see "Req options" below)
     * `:max_concurrency` - Batch functions only: requests in flight for this batch
       (default: `System.schedulers_online() * 2`)
@@ -100,14 +101,14 @@ defmodule ExOwm do
       config :ex_owm, :req_options, receive_timeout: 5_000, max_retries: 1
 
   ExOwm sets `:method`, `:url` and `:params` itself; giving any of them in `:req_options`
-  raises `ArgumentError`. `:base_url` is not part of the cache key, so with the cache
-  enabled a response fetched through a stub or proxy is also returned to calls made
+  raises `ArgumentError`. If the built-in cache is turned on, `:base_url` is not part of
+  its key: a response fetched through a stub or proxy is also returned to calls made
   without it, and the other way round.
 
   By default ExOwm retries transport errors and HTTP 408/500/502/503/504 (Req's
   defaults), but not HTTP 429: OpenWeatherMap answers 429 when a per-minute or daily
   quota is used up, and retrying within seconds only spends more of that quota. A 503
-  with a `retry-after` header is retried after the delay the header asks for.
+  with a valid `retry-after` header is retried after the delay the header asks for.
 
   ## Telemetry
 
@@ -121,9 +122,9 @@ defmodule ExOwm do
   Invalid options (such as `units: :kelvin`) and invalid location maps raise before
   `:start`, so they emit no event.
 
-  Metadata: `endpoint`, `location`, `cache` (`:hit`, `:miss` or `:disabled`, identical in
-  start and stop) and, on stop, `result`. Only `:miss` and `:disabled` calls reach
-  OpenWeatherMap; `:hit` calls are answered from the cache.
+  Metadata: `endpoint`, `location`, `cache` and, on stop, `result`. `cache` is `:disabled`,
+  or `:miss` and `:hit` if the built-in cache is turned on. `:hit` calls do not reach
+  OpenWeatherMap.
 
   """
 
@@ -136,7 +137,7 @@ defmodule ExOwm do
   @type options :: keyword()
 
   @typedoc """
-  Error result.
+  Error result. `ExOwm.Error.normalize/1` converts all of these to one struct.
 
     * `{:error, :not_found | :bad_request | :api_key_invalid, body}` - HTTP 404, 400, 401.
       OpenWeatherMap also answers 401 when the key is valid but its subscription does not
@@ -144,7 +145,9 @@ defmodule ExOwm do
     * `{:error, :unknown_api_response, %{status: status, response: %Req.Response{}}}` -
       any other HTTP status, e.g. 403, 429 (quota exhausted) or 5xx
     * `{:error, exception}` - transport error such as `%Req.TransportError{reason: :timeout}`
-    * `{:error, {:json_decode_error, reason}}` - HTTP 200 with a body that is not JSON
+    * `{:error, {:json_decode_error, reason}}` - HTTP 200 with a body that is not JSON, or
+      with JSON such as `null` or a number (`reason` is `{:unexpected_body, value}`)
+    * `{:error, %Jason.DecodeError{}}` - a body declared as JSON that is not valid JSON
     * `{:error, {:task_exit, reason}}` - batch only: the location timed out or crashed
   """
   @type error :: {:error, term()} | {:error, term(), term()}
@@ -399,8 +402,7 @@ defmodule ExOwm do
   > calls per day for free; further calls are billed per call. Without it
   > OpenWeatherMap answers HTTP 401, returned as
   > `{:error, :api_key_invalid, %{"message" => "Please note that using One Call 3.0 requires a separate subscription ..."}}`.
-  > Every call that is not answered from the cache is one call, and a batch makes
-  > one call per location.
+  > A batch makes one call per location.
 
   ## Options
 

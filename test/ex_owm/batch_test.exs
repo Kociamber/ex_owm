@@ -127,7 +127,9 @@ defmodule ExOwm.BatchTest do
   end
 
   test "killing the caller stops its batch: no further requests, nothing cached",
-       %{bypass: bypass} do
+       %{bypass: bypass} = context do
+    setup_cache(context)
+
     stub_owm(bypass, fn conn ->
       Process.sleep(200)
       {200, %{"name" => conn.query_params["q"]}}

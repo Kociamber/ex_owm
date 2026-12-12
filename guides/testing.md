@@ -16,11 +16,11 @@ answer them.
 # config/test.exs
 config :ex_owm,
   api_key: "test",
-  cache_enabled: false,
   req_options: [plug: {Req.Test, MyApp.OwmStub}, retry: false]
 ```
 
-Keep the cache disabled, so that one test does not receive a response cached by another.
+If you enabled the [built-in cache](caching.md), turn it off here with `cache_enabled: false`,
+so that one test does not receive a response cached by another.
 Without `retry: false`, tests of server errors wait several seconds for the retries.
 
 ## Stubbing responses

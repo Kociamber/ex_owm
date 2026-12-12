@@ -34,8 +34,8 @@ defmodule ExOwm.Client do
     * `{:error, reason}` - API error (not_found, bad_request, etc.)
     * `{:error, reason, details}` - API error with response details
 
-  Only successful results are cached. The cache key is built from the endpoint and every
-  query parameter sent upstream (location, `units`, `lang`, `cnt`, `start`/`end`, ...),
+  If the built-in cache is on, successful results are cached. The cache key is built from
+  the endpoint and every query parameter sent upstream (location, `units`, `lang`, `cnt`, `start`/`end`, ...),
   so calls that ask for different data never share a cache entry.
   """
   @spec fetch(endpoint(), Location.t() | map(), options()) :: result()
@@ -45,7 +45,7 @@ defmodule ExOwm.Client do
     request = endpoint |> Endpoint.fetch!() |> RequestURL.build_request(location, opts)
     metadata = %{endpoint: endpoint, location: location}
 
-    if cache_enabled?() do
+    if Cache.enabled?() do
       fetch_with_cache(endpoint, request, opts, metadata)
     else
       span(metadata, :disabled, fn -> Api.request(request, opts) end)
@@ -124,10 +124,6 @@ defmodule ExOwm.Client do
   defp task_exit_reason(:error, reason, stacktrace), do: {reason, stacktrace}
   defp task_exit_reason(:exit, reason, _stacktrace), do: reason
   defp task_exit_reason(:throw, reason, stacktrace), do: {{:nocatch, reason}, stacktrace}
-
-  defp cache_enabled? do
-    Application.get_env(:ex_owm, :cache_enabled, true)
-  end
 
   defp fetch_with_cache(endpoint, request, opts, metadata) do
     cache_key = {endpoint, request.path, request.params}

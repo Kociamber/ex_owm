@@ -8,6 +8,15 @@ defmodule ExOwm.HttpTest do
 
   setup :setup_owm_stub
 
+  # Full control over response headers, and no :retry_delay, which wins over retry-after since Req 0.7.
+  defp put_plug(plug), do: Application.put_env(:ex_owm, :req_options, plug: plug)
+
+  defp send_retry_after(conn, status, values) do
+    conn
+    |> Plug.Conn.prepend_resp_headers(Enum.map(values, &{"retry-after", &1}))
+    |> Plug.Conn.send_resp(status, "{}")
+  end
+
   @coords Location.by_coords(52.374031, 4.88969)
   @coords_with_dt Location.with_timestamp(@coords, 1_700_000_000)
 
@@ -265,6 +274,25 @@ defmodule ExOwm.HttpTest do
       assert {:error, {:json_decode_error, %Jason.DecodeError{}}} =
                ExOwm.current_weather(Location.by_city("Warsaw"))
     end
+
+    test "a 200 response with JSON other than an object or array is an error" do
+      for {content_type, json, value} <- [
+            {"application/json", "null", nil},
+            {"application/json", "5", 5},
+            {"application/json", "true", true},
+            {"application/json", ~s("5"), 5},
+            {"text/plain", "null", nil},
+            {"text/plain", "5", 5},
+            {"text/plain", ~s("text"), "text"}
+          ] do
+        put_plug(fn conn ->
+          conn |> Plug.Conn.put_resp_content_type(content_type) |> Plug.Conn.send_resp(200, json)
+        end)
+
+        result = ExOwm.current_weather(Location.by_city("Warsaw"))
+        assert result == {:error, {:json_decode_error, {:unexpected_body, value}}}
+      end
+    end
   end
 
   describe "HTTP errors" do
@@ -331,6 +359,37 @@ defmodule ExOwm.HttpTest do
       assert length(owm_requests()) == 4
       # Req's default backoff would take more than 6 seconds
       assert elapsed_us < 1_000_000
+    end
+
+    test "a malformed retry-after is ignored instead of raising" do
+      for values <- [["soon"], ["1.5"], [""], ["Mon, 21 Oct 2015 07:28:00 GMT"], ["soon", "0"]],
+          # ExOwm does not retry 429, but an application can replace its :retry
+          {status, retry} <- [{503, []}, {503, [retry: :transient]}, {429, [retry: :transient]}] do
+        put_plug(&send_retry_after(&1, status, values))
+
+        # Req reads the header even when no retries are left
+        assert {:error, :unknown_api_response, %{status: ^status}} =
+                 ExOwm.current_weather(Location.by_city("Warsaw"),
+                   req_options: [max_retries: 0] ++ retry
+                 )
+      end
+    end
+
+    test "a repeated retry-after uses the first value, on every attempt" do
+      test_pid = self()
+
+      put_plug(fn conn ->
+        send(test_pid, :attempt)
+        send_retry_after(conn, 503, ["0", "60"])
+      end)
+
+      assert {:error, :unknown_api_response, %{status: 503}} =
+               ExOwm.current_weather(Location.by_city("Warsaw"),
+                 req_options: [retry_log_level: false]
+               )
+
+      for _ <- 1..4, do: assert_received(:attempt)
+      refute_received :attempt
     end
 
     test "Req retries can be disabled through :req_options", %{bypass: bypass} do

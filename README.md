@@ -5,8 +5,8 @@
 [OpenWeatherMap](https://openweathermap.org/api) API client for Elixir.
 
 - Current weather, forecasts, historical data, One Call 3.0, air pollution and geocoding
-- In-memory [cache](guides/caching.md) for successful responses, on by default (10 minutes for current weather)
 - Retries for timeouts and server errors
+- One [error struct](#errors) for every failure
 - [Telemetry](guides/telemetry.md) events for every call
 - Built on [Req](https://hexdocs.pm/req), so it is easy to configure and to [stub in tests](guides/testing.md)
 
@@ -17,7 +17,7 @@ Add `ex_owm` to your dependencies in `mix.exs`. It requires Elixir 1.17 or later
 ```elixir
 def deps do
   [
-    {:ex_owm, "~> 2.1"}
+    {:ex_owm, "~> 2.2"}
   ]
 end
 ```
@@ -53,17 +53,18 @@ Use geocoding to find the coordinates of a place:
 
 ### Errors
 
+Errors are tuples of two or three elements. `ExOwm.Error.normalize/1` turns them into one
+struct:
+
 ```elixir
-case ExOwm.current_weather(location) do
+case location |> ExOwm.current_weather() |> ExOwm.Error.normalize() do
   {:ok, weather} -> weather
-  # HTTP error, such as :not_found or :api_key_invalid, with details
-  {:error, reason, details} -> {reason, details}
-  # No usable response, such as a timeout
-  {:error, reason} -> reason
+  {:error, %ExOwm.Error{reason: :not_found}} -> nil
+  {:error, %ExOwm.Error{} = error} -> raise error
 end
 ```
 
-All errors are listed in the [`ExOwm`](https://hexdocs.pm/ex_owm/ExOwm.html#t:error/0) docs.
+All reasons are listed in the [`ExOwm.Error`](https://hexdocs.pm/ex_owm/ExOwm.Error.html) docs.
 
 ### HTTP options
 

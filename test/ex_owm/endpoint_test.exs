@@ -6,7 +6,7 @@ defmodule ExOwm.EndpointTest do
 
   alias ExOwm.{Cache, Client, Location, RequestURL}
 
-  setup :setup_owm_stub
+  setup [:setup_owm_stub, :setup_cache]
 
   @api "api.openweathermap.org"
   @pro "pro.openweathermap.org"
