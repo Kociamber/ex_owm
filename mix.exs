@@ -1,12 +1,13 @@
 defmodule ExOwm.Mixfile do
   use Mix.Project
+  @version "2.1.0"
   @github_url "https://github.com/Kociamber/ex_owm"
 
   def project do
     [
       app: :ex_owm,
       name: "ExOwm",
-      version: "2.1.0",
+      version: @version,
       elixir: "~> 1.17",
       description: "OpenWeatherMap API Elixir client.",
       source_url: @github_url,
@@ -27,7 +28,17 @@ defmodule ExOwm.Mixfile do
       deps: deps(),
       docs: [
         main: "readme",
-        extras: ["README.md", "CHANGELOG.md", "UPGRADE.md"]
+        source_ref: "v#{@version}",
+        extras: [
+          "README.md",
+          "guides/caching.md",
+          "guides/testing.md",
+          "guides/telemetry.md",
+          "UPGRADE.md",
+          "CHANGELOG.md",
+          "LICENSE.md"
+        ],
+        groups_for_extras: [Guides: ~r"^guides/"]
       ]
     ]
   end
