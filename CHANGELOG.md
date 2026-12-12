@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+See [UPGRADE.md](UPGRADE.md) for the behaviour changes.
+
+### Changed
+
+- Requires Req 0.6.2 or later. Versions before 0.6.1 have a denial of service vulnerability,
+  [CVE-2026-49755](https://osv.dev/vulnerability/CVE-2026-49755), and 0.6.1 does not allow
+  Finch 0.23, which fixes `:pool_not_available` errors on the first requests to a host.
+- A 503 response with a `retry-after` above 60 seconds is returned at once instead of being
+  retried. Before, the call blocked for as long as the header asked, for example an hour.
+
 ## 2.2.0 - 12-12-2026
 
 See [UPGRADE.md](UPGRADE.md) for the behaviour changes.

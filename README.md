@@ -58,9 +58,9 @@ struct:
 
 ```elixir
 case location |> ExOwm.current_weather() |> ExOwm.Error.normalize() do
-  {:ok, weather} -> weather
-  {:error, %ExOwm.Error{reason: :not_found}} -> nil
-  {:error, %ExOwm.Error{} = error} -> raise error
+  {:ok, weather} -> {:ok, weather}
+  {:error, %ExOwm.Error{reason: :not_found}} -> {:error, "unknown city"}
+  {:error, %ExOwm.Error{} = error} -> {:error, error.message}
 end
 ```
 

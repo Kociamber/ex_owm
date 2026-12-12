@@ -1,3 +1,15 @@
+# Upgrading from 2.2 to 2.3
+
+- **Req 0.6.2 or later is required**, because versions before 0.6.1 have a vulnerability
+  (CVE-2026-49755). If your application is locked to an older version, allow a newer one in
+  `mix.exs` if you list Req there, and run `mix deps.update req finch`. Finch 0.22.0 can
+  return `:pool_not_available` on the first requests to a host; 0.23 fixes this.
+- **`:retry_delay` wins over `retry-after`.** Since Req 0.7, a `:retry_delay` in
+  `:req_options` is used even if a 503 response has a `retry-after` header.
+- **Long `retry-after` delays are not waited for.** A 503 that asks for more than 60 seconds
+  is returned at once. `ExOwm.Error.normalize/1` gives the delay as `retry_after`. If you set
+  your own `:retry` in `:req_options`, this limit does not apply.
+
 # Upgrading from 2.1 to 2.2
 
 **The built-in cache is off by default.** Every call is now a request to OpenWeatherMap and

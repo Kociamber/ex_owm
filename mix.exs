@@ -64,7 +64,7 @@ defmodule ExOwm.Mixfile do
       {:jason, "~> 1.4"},
       {:mox, "~> 1.0", only: :test},
       {:nebulex, "~> 2.6"},
-      {:req, "~> 0.5"},
+      {:req, "~> 0.6 and >= 0.6.2"},
       {:shards, "~> 1.1"},
       {:telemetry, "~> 1.0"}
     ]

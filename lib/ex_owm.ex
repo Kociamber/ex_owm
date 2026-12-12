@@ -107,8 +107,14 @@ defmodule ExOwm do
 
   By default ExOwm retries transport errors and HTTP 408/500/502/503/504 (Req's
   defaults), but not HTTP 429: OpenWeatherMap answers 429 when a per-minute or daily
-  quota is used up, and retrying within seconds only spends more of that quota. A 503
-  with a valid `retry-after` header is retried after the delay the header asks for.
+  quota is used up, and retrying within seconds only spends more of that quota.
+
+  A 503 with a valid `retry-after` header is retried after the delay the header asks for,
+  up to 60 seconds. If the delay is longer, the error is returned at once, and
+  `ExOwm.Error.normalize/1` gives the delay as `retry_after`.
+
+  A `:retry` in `:req_options` replaces all these rules, including the 60 second limit. A
+  `:retry_delay` keeps them, but since Req 0.7 it is used instead of the delay in the header.
 
   ## Telemetry
 
