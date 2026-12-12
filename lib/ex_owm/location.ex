@@ -5,6 +5,12 @@ defmodule ExOwm.Location do
   This module provides constructors for creating validated location structs
   that can be used with ExOwm API functions.
 
+  Prefer coordinates. OpenWeatherMap describes requests by city name, city ID and zip code
+  as deprecated, although they still work; `ExOwm.geocode/2` and `ExOwm.geocode_zip/2`
+  return the coordinates of a place. One Call and air pollution accept coordinates only.
+
+  City IDs are in OpenWeatherMap's [city list](http://bulk.openweathermap.org/sample/).
+
   ## Examples
 
       iex> ExOwm.Location.by_city("Warsaw")

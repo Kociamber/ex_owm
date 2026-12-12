@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Shorter README. Caching, testing and telemetry moved to guides on HexDocs.
+
 ## 2.1.0 - 10-12-2026
 
 See [UPGRADE.md](UPGRADE.md) for the behaviour changes.

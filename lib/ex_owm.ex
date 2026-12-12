@@ -31,7 +31,7 @@ defmodule ExOwm do
     * `current_weather/2` - Current weather data
     * `forecast_5day/2` - 5 day / 3 hour forecast
     * `forecast_hourly/2` - 4 day hourly forecast (requires paid plan)
-    * `forecast_16day/2` - 1-16 day daily forecast
+    * `forecast_16day/2` - 1-16 day daily forecast (requires paid plan)
     * `forecast_30day/2` - 30 day climatic forecast (requires paid plan)
     * `weather_history/2` - Hourly historical weather, History API (requires paid plan)
 
@@ -57,8 +57,14 @@ defmodule ExOwm do
 
   Each weather endpoint has a corresponding `*_batch/2` variant for multiple locations.
   A batch returns one result per location, in order; a location that times out or
-  crashes yields `{:error, {:task_exit, reason}}` without affecting the others. If the
-  calling process exits during a batch, the requests still in flight are stopped with it.
+  crashes yields `{:error, {:task_exit, reason}}` without affecting the others.
+
+  The batch tasks are linked to the calling process. If it exits, the requests still in
+  flight are stopped with it. A task killed from outside, for example when the `:ex_owm`
+  application stops, takes the calling process down unless that process traps exits.
+
+  `:max_concurrency` limits one batch, not the request rate. Limit the rate in your
+  application to stay within your plan (60 calls per minute on the free plan).
 
   ## Options
 
@@ -72,6 +78,8 @@ defmodule ExOwm do
     * `:tz` - One Call day summary: timezone offset such as `"+03:00"`
     * `:start`, `:end` - Unix timestamps (air pollution history, weather history)
     * `:limit` - Geocoding: maximum number of results
+
+  Responses are always decoded as JSON, so `mode: :xml` returns an error.
 
   Local to ExOwm (never sent upstream):
 
@@ -287,6 +295,8 @@ defmodule ExOwm do
   Fetches 1-16 day daily weather forecast.
 
   Use the `:cnt` option to specify the number of days (1-16).
+
+  Note: This endpoint requires a paid OpenWeatherMap plan.
 
   ## Examples
 
@@ -559,8 +569,8 @@ defmodule ExOwm do
   @doc """
   Fetches current air pollution data for a location.
 
-  Returns Air Quality Index and concentrations of pollutants:
-  CO, NO, NO2, O3, SO2, NH3, PM2.5, and PM10.
+  Returns Air Quality Index, from 1 (good) to 5 (very poor), and concentrations of
+  pollutants: CO, NO, NO2, O3, SO2, NH3, PM2.5, and PM10.
 
   ## Examples
 
@@ -608,7 +618,8 @@ defmodule ExOwm do
   @doc """
   Fetches historical air pollution data for a time range.
 
-  Requires `start` and `end` Unix timestamps in options.
+  Requires `start` and `end` Unix timestamps in options. Data is available from
+  27 November 2020.
 
   ## Examples
 

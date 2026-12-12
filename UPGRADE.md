@@ -343,7 +343,7 @@ Direct GenServer calls no longer supported (use ExOwm module functions)
 
 ## Need Help?
 
-Check the [README](README.md) for full documentation
+Check the [documentation](https://hexdocs.pm/ex_owm)
 
 See [CHANGELOG](CHANGELOG.md) for complete list of changes
 
