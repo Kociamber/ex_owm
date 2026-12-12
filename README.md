@@ -2,9 +2,9 @@
 
 [![Hex Version](https://img.shields.io/hexpm/v/ex_owm.svg)](https://hex.pm/packages/ex_owm)
 [![Hex Docs](https://img.shields.io/badge/docs-hexpm-blue.svg)](https://hexdocs.pm/ex_owm/)
-[![License](https://img.shields.io/hexpm/l/ex_owm.svg)](https://github.com/kociamber/ex_owm/blob/master/LICENSE)
+[![License](https://img.shields.io/hexpm/l/ex_owm.svg)](https://github.com/kociamber/ex_owm/blob/main/LICENSE.md)
 [![Total Download](https://img.shields.io/hexpm/dt/ex_owm.svg)](https://hex.pm/packages/ex_owm)
-[![Last Updated](https://img.shields.io/github/last-commit/kociamber/ex_owm.svg)](https://github.com/kociamber/ex_owm/commits/master)
+[![Last Updated](https://img.shields.io/github/last-commit/kociamber/ex_owm.svg)](https://github.com/kociamber/ex_owm/commits/main)
 
 **Modern, fast [OpenWeatherMap](http://openweathermap.org/technology) API client for Elixir applications.**
 
@@ -12,7 +12,7 @@
 
 Clean, intuitive API with validated location types
 
-Concurrent requests with automatic batching
+Batch functions that run requests concurrently, one HTTP call per location
 
 Smart caching with configurable TTL per endpoint
 
@@ -564,6 +564,7 @@ a paid plan:
 OpenWeatherMap describes requests by city name, city ID and zip code as deprecated (still
 available, no longer maintained) and recommends coordinates; use `geocode/2` or
 `geocode_zip/2` to get them. Air pollution and One Call endpoints accept coordinates only.
+City IDs are in OpenWeatherMap's [city list](http://bulk.openweathermap.org/sample/).
 
 Refer to OpenWeatherMap [pricing plans](https://openweathermap.org/price) for details.
 
@@ -573,4 +574,4 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ## License
 
-This project is MIT licensed. Please see the [`LICENSE.md`](https://github.com/Kociamber/ex_owm/blob/master/LICENSE.md) file for more details.
+This project is MIT licensed. Please see the [`LICENSE.md`](https://github.com/Kociamber/ex_owm/blob/main/LICENSE.md) file for more details.
