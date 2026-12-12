@@ -23,7 +23,7 @@ defmodule ExOwm.Fixtures do
         "pressure" => 1013,
         "humidity" => 65
       },
-      "visibility" => 10000,
+      "visibility" => 10_000,
       "wind" => %{
         "speed" => 3.6,
         "deg" => 220
@@ -61,7 +61,7 @@ defmodule ExOwm.Fixtures do
         "dew_point" => 272.33,
         "uvi" => 0.5,
         "clouds" => 20,
-        "visibility" => 10000,
+        "visibility" => 10_000,
         "wind_speed" => 4.12,
         "wind_deg" => 240,
         "weather" => [
@@ -121,7 +121,7 @@ defmodule ExOwm.Fixtures do
           ],
           "clouds" => %{"all" => 0},
           "wind" => %{"speed" => 3.6, "deg" => 220},
-          "visibility" => 10000,
+          "visibility" => 10_000,
           "pop" => 0,
           "dt_txt" => "2022-02-01 12:00:00"
         }
