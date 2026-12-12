@@ -8,9 +8,9 @@ defmodule ExOwm.Error do
       location = ExOwm.Location.by_city("Warsaw")
 
       case location |> ExOwm.current_weather() |> ExOwm.Error.normalize() do
-        {:ok, weather} -> weather["main"]["temp"]
-        {:error, %ExOwm.Error{reason: :not_found}} -> nil
-        {:error, %ExOwm.Error{} = error} -> raise error
+        {:ok, weather} -> {:ok, weather}
+        {:error, %ExOwm.Error{reason: :not_found}} -> {:error, "unknown city"}
+        {:error, %ExOwm.Error{} = error} -> {:error, error.message}
       end
 
   ExOwm 3.0 will return this struct directly, so code written this way keeps working.

@@ -4,7 +4,7 @@ defmodule ExOwm.HttpTest do
 
   import ExOwm.TestHelpers
 
-  alias ExOwm.{Client, Endpoint, Fixtures, Location, RequestURL}
+  alias ExOwm.{Client, Endpoint, Error, Fixtures, Location, RequestURL}
 
   setup :setup_owm_stub
 
@@ -15,6 +15,20 @@ defmodule ExOwm.HttpTest do
     conn
     |> Plug.Conn.prepend_resp_headers(Enum.map(values, &{"retry-after", &1}))
     |> Plug.Conn.send_resp(status, "{}")
+  end
+
+  defp stub_retry_after(bypass, value) do
+    stub_owm(bypass, fn _conn -> {503, [{"retry-after", value}], %{"cod" => 503}} end)
+
+    # A configured :retry_delay takes precedence over the header since Req 0.7
+    config = Application.fetch_env!(:ex_owm, :req_options)
+    Application.put_env(:ex_owm, :req_options, Keyword.delete(config, :retry_delay))
+  end
+
+  # A call still waiting for a retry after `timeout` returns {:error, {:task_exit, :timeout}}.
+  defp fetch_within(timeout) do
+    [result] = ExOwm.current_weather_batch([Location.by_city("Warsaw")], timeout: timeout)
+    result
   end
 
   @coords Location.by_coords(52.374031, 4.88969)
@@ -346,11 +360,7 @@ defmodule ExOwm.HttpTest do
     end
 
     test "a 503 with retry-after is retried after the delay it asks for", %{bypass: bypass} do
-      stub_owm(bypass, fn _conn -> {503, [{"retry-after", "0"}], %{"cod" => 503}} end)
-
-      # A configured :retry_delay takes precedence over the header since Req 0.7
-      config = Application.fetch_env!(:ex_owm, :req_options)
-      Application.put_env(:ex_owm, :req_options, Keyword.delete(config, :retry_delay))
+      stub_retry_after(bypass, "0")
 
       {elapsed_us, result} =
         :timer.tc(fn -> ExOwm.current_weather(Location.by_city("Warsaw")) end)
@@ -359,6 +369,52 @@ defmodule ExOwm.HttpTest do
       assert length(owm_requests()) == 4
       # Req's default backoff would take more than 6 seconds
       assert elapsed_us < 1_000_000
+    end
+
+    test "a 503 with a retry-after above 60 seconds is returned at once", %{bypass: bypass} do
+      for seconds <- [61, 3600] do
+        stub_retry_after(bypass, "#{seconds}")
+
+        assert {:error, %Error{status: 503, retry_after: ^seconds}} =
+                 Error.normalize(fetch_within(2_000))
+
+        assert length(owm_requests()) == 1
+      end
+    end
+
+    test "a 503 with a retry-after date far in the future is returned at once", %{bypass: bypass} do
+      stub_retry_after(bypass, "Thu, 31 Dec 2099 23:59:59 GMT")
+
+      assert {:error, %Error{status: 503, retry_after: retry_after}} =
+               Error.normalize(fetch_within(2_000))
+
+      assert_in_delta retry_after, DateTime.diff(~U[2099-12-31 23:59:59Z], DateTime.utc_now()), 5
+      assert length(owm_requests()) == 1
+    end
+
+    test "a 503 with a retry-after of 60 seconds waits for the retry", %{bypass: bypass} do
+      stub_retry_after(bypass, "60")
+
+      assert fetch_within(300) == {:error, {:task_exit, :timeout}}
+      assert length(owm_requests()) == 1
+    end
+
+    test "a 503 with a malformed retry-after is retried", %{bypass: bypass} do
+      stub_owm(bypass, fn _conn -> {503, [{"retry-after", "soon"}], %{"cod" => 503}} end)
+
+      assert {:error, :unknown_api_response, %{status: 503}} = fetch_within(2_000)
+      assert length(owm_requests()) == 4
+    end
+
+    test "an application's own :retry ignores the 60 second limit", %{bypass: bypass} do
+      stub_retry_after(bypass, "3600")
+
+      assert {:error, :unknown_api_response, %{status: 503}} =
+               ExOwm.current_weather(Location.by_city("Warsaw"),
+                 req_options: [retry: fn _request, _response -> {:delay, 0} end]
+               )
+
+      assert length(owm_requests()) == 4
     end
 
     test "a malformed retry-after is ignored instead of raising" do

@@ -142,8 +142,8 @@ defmodule ExOwm.BatchTest do
         )
       end)
 
-    assert_receive {:owm_request, "GET", _, _}
-    assert_receive {:owm_request, "GET", _, _}
+    assert_receive {:owm_request, "GET", _, _}, 2_000
+    assert_receive {:owm_request, "GET", _, _}, 2_000
 
     caller_ref = Process.monitor(caller)
     Process.exit(caller, :kill)

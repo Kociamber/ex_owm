@@ -9,6 +9,7 @@ defmodule ExOwm.Api do
 
   @retry_statuses [408, 500, 502, 503, 504]
   @retry_transport_reasons [:timeout, :econnrefused, :closed]
+  @max_retry_after_seconds 60
   @reserved_req_options [:method, :url, :params]
 
   @doc """
@@ -106,7 +107,10 @@ defmodule ExOwm.Api do
 
   defp parse_error_body(body), do: %{"error" => body}
 
-  defp retry?(_request, %Req.Response{status: status}), do: status in @retry_statuses
+  defp retry?(_request, %Req.Response{status: status} = response) do
+    status in @retry_statuses and
+      (RetryAfter.seconds(response) || 0) <= @max_retry_after_seconds
+  end
 
   defp retry?(_request, %Req.TransportError{reason: reason}),
     do: reason in @retry_transport_reasons
