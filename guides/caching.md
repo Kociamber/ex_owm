@@ -1,23 +1,27 @@
 # Caching
 
-ExOwm keeps successful responses in memory, on each node separately. The cache is on by
-default. Errors are never cached.
+By default every call is a request to OpenWeatherMap. To limit their number, cache the
+results in your application, where you know how old the data may be.
+
+ExOwm also has a simple built-in cache. It is off by default since 2.2 and will be removed
+in 3.0.
+
+## Enabling the built-in cache
+
+```elixir
+config :ex_owm, cache_enabled: true
+```
+
+Set this before `:ex_owm` starts. Enabling the cache at runtime does not work, because the
+cache process is started together with the application. The settings below have no effect
+while the cache is off.
+
+The cache keeps successful responses in memory, on each node separately. Errors are never
+cached.
 
 Two calls share a cached response only if they go to the same endpoint with the same
 location and the same options sent to OpenWeatherMap, such as `units` or `lang`.
 Coordinates are not rounded, so `52.37` and `52.3701` are different locations.
-
-## Disabling the cache
-
-```elixir
-config :ex_owm, cache_enabled: false
-```
-
-Set this before `:ex_owm` starts. Enabling the cache at runtime does not work, because the
-cache process is started together with the application.
-
-Disable the cache if your application already caches weather data. Otherwise the two
-delays add up.
 
 ## Time to live
 
@@ -56,4 +60,4 @@ config :ex_owm, ExOwm.Cache, max_size: 10_000
 ## Is the cache useful?
 
 [Telemetry](telemetry.md) events carry `cache: :hit` or `cache: :miss`. If you see almost no
-hits, disable the cache.
+hits, leave the cache off.

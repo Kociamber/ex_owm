@@ -1,7 +1,6 @@
 # Telemetry
 
-ExOwm emits [telemetry](https://hexdocs.pm/telemetry) events for every call, including
-calls answered from the cache.
+ExOwm emits [telemetry](https://hexdocs.pm/telemetry) events for every call.
 
 | Event | Measurements | Metadata |
 |---|---|---|
@@ -11,7 +10,8 @@ calls answered from the cache.
 
 - `endpoint` - the function name, such as `:current_weather` or `:geocode`
 - `location` - an `ExOwm.Location` struct
-- `cache` - `:hit` (no HTTP request), `:miss`, or `:disabled`
+- `cache` - `:disabled`, or `:hit` (no HTTP request) and `:miss` if the
+  [built-in cache](caching.md) is on
 - `result` - the value returned to the caller
 - `duration` - in native time units, including retries
 

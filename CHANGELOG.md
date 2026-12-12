@@ -1,10 +1,31 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 - 12-12-2026
+
+See [UPGRADE.md](UPGRADE.md) for the behaviour changes.
 
 ### Changed
 
+- **The built-in cache is off by default and will be removed in 3.0.** Every call is now a
+  request to OpenWeatherMap. To keep the cache, set `config :ex_owm, cache_enabled: true`.
+  ExOwm logs a warning at start if the cache is on, or if cache settings are left over
+  without `cache_enabled`.
 - Shorter README. Caching, testing and telemetry moved to guides on HexDocs.
+
+### Added
+
+- `ExOwm.Error` and `ExOwm.Error.normalize/1`, which turns any result into `{:ok, data}` or
+  `{:error, %ExOwm.Error{}}` with `reason`, `status`, `message`, `body`, `retry_after` and
+  `cause`. All functions still return the same tuples; 3.0 will return this struct directly.
+
+### Fixed
+
+- A 200 response with JSON such as `null` or a number, not an object or array, raised
+  `FunctionClauseError` or was returned as `{:ok, value}`. It is now
+  `{:error, {:json_decode_error, {:unexpected_body, value}}}`.
+- A 503 response with a malformed or repeated `retry-after` header raised an exception. A
+  malformed header is now ignored, and the first of repeated ones is used. The
+  `%Req.Response{}` returned with a 429 or 503 error contains the header after this cleanup.
 
 ## 2.1.0 - 10-12-2026
 

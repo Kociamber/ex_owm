@@ -5,7 +5,7 @@ defmodule ExOwm.TelemetryTest do
 
   alias ExOwm.Location
 
-  setup :setup_owm_stub
+  setup [:setup_owm_stub, :setup_cache]
 
   setup %{bypass: bypass} do
     stub_owm(bypass, fn conn ->

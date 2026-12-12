@@ -1,3 +1,26 @@
+# Upgrading from 2.1 to 2.2
+
+**The built-in cache is off by default.** Every call is now a request to OpenWeatherMap and
+counts towards your plan. No code changes are required, but check how often your
+application calls ExOwm, especially if it does so on every page view.
+
+To keep the cache as it was in 2.1:
+
+```elixir
+config :ex_owm, cache_enabled: true
+```
+
+Set it before `:ex_owm` starts. The cache process no longer runs by default, so setting it to
+`true` at runtime, for example to restore it after a test, makes calls raise.
+
+The cache will be removed in 3.0, so prefer caching the results in your application.
+
+- If you set `cache_enabled: false`, nothing changes. You can remove it.
+- The `default_ttl`, `<endpoint>_ttl` and cache size settings and the `:ttl` option have no
+  effect while the cache is off. ExOwm logs a warning at start if it finds such settings
+  without `cache_enabled`, or if the cache is on.
+- Telemetry events carry `cache: :disabled` instead of `:hit` and `:miss`.
+
 # Upgrading from 2.0.0 to 2.1.0
 
 No code changes are required. Behaviour that changed:

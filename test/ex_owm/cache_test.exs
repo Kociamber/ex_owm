@@ -6,7 +6,7 @@ defmodule ExOwm.CacheTest do
   alias ExOwm.Location
   alias Nebulex.Adapters.Local.Generation
 
-  setup :setup_owm_stub
+  setup [:setup_owm_stub, :setup_cache]
 
   setup %{bypass: bypass} do
     # Echo back the query so each test can tell which request produced a result.
@@ -99,28 +99,6 @@ defmodule ExOwm.CacheTest do
     Process.sleep(100)
     assert {:ok, _} = ExOwm.current_weather(@warsaw, ttl: 50)
     assert length(owm_requests()) == 2
-  end
-
-  test "with the cache disabled every call reaches the API" do
-    Application.put_env(:ex_owm, :cache_enabled, false)
-
-    assert {:ok, _} = ExOwm.current_weather(@warsaw)
-    assert {:ok, _} = ExOwm.current_weather(@warsaw)
-    assert length(owm_requests()) == 2
-  end
-
-  test "calls and batches work without the cache process, as with cache_enabled: false at start" do
-    Application.put_env(:ex_owm, :cache_enabled, false)
-    :ok = Supervisor.terminate_child(ExOwm.Supervisor, ExOwm.Cache)
-    on_exit(fn -> {:ok, _pid} = Supervisor.restart_child(ExOwm.Supervisor, ExOwm.Cache) end)
-
-    assert Process.whereis(ExOwm.Cache) == nil
-    assert {:ok, %{"q" => "Warsaw"}} = ExOwm.current_weather(@warsaw)
-
-    assert [{:ok, %{"q" => "A"}}, {:ok, %{"q" => "B"}}] =
-             ExOwm.current_weather_batch([Location.by_city("A"), Location.by_city("B")])
-
-    assert [{"GET", _, %{"q" => "Warsaw"}}, {"GET", _, _}, {"GET", _, _}] = owm_requests()
   end
 
   test "the cache evicts entries even when the host app does not configure it" do

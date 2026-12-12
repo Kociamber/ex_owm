@@ -10,10 +10,10 @@ defmodule ExOwm.TestHelpers do
 
   @doc """
   Opens a Bypass server and routes every ExOwm request to it through the `:req_options`
-  application env (`base_url`), with instant retries and an empty cache.
+  application env (`base_url`), with instant retries.
 
   Restores the previous environment on exit. Tests using it must be `async: false`
-  because the application env and the cache are global.
+  because the application env is global.
   """
   def setup_owm_stub(_context) do
     bypass = Bypass.open()
@@ -29,18 +29,38 @@ defmodule ExOwm.TestHelpers do
       retry_log_level: false
     )
 
-    ExOwm.Cache.delete_all()
-
     ExUnit.Callbacks.on_exit(fn ->
       Enum.each(previous, fn
         {key, {:ok, value}} -> Application.put_env(:ex_owm, key, value)
         {key, :error} -> Application.delete_env(:ex_owm, key)
       end)
-
-      ExOwm.Cache.delete_all()
     end)
 
     {:ok, bypass: bypass}
+  end
+
+  @doc """
+  Restarts `:ex_owm` with the cache on, and with the original settings on exit.
+  """
+  def setup_cache(_context) do
+    previous = Application.get_all_env(:ex_owm)
+    restart_ex_owm(Keyword.put(previous, :cache_enabled, true))
+    ExUnit.Callbacks.on_exit(fn -> restart_ex_owm(previous) end)
+  end
+
+  @doc """
+  Restarts `:ex_owm` with exactly the given application env. Returns what it logged.
+  """
+  def restart_ex_owm(env) do
+    ExUnit.CaptureLog.capture_log(fn ->
+      :ok = Application.stop(:ex_owm)
+
+      for {key, _value} <- Application.get_all_env(:ex_owm),
+          do: Application.delete_env(:ex_owm, key)
+
+      Application.put_all_env(ex_owm: env)
+      :ok = Application.start(:ex_owm)
+    end)
   end
 
   @doc """
