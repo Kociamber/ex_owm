@@ -303,15 +303,16 @@ defmodule ExOwm.HttpTest do
     test "a 503 with retry-after is retried after the delay it asks for", %{bypass: bypass} do
       stub_owm(bypass, fn _conn -> {503, [{"retry-after", "0"}], %{"cod" => 503}} end)
 
+      # A configured :retry_delay takes precedence over the header since Req 0.7
+      config = Application.fetch_env!(:ex_owm, :req_options)
+      Application.put_env(:ex_owm, :req_options, Keyword.delete(config, :retry_delay))
+
       {elapsed_us, result} =
-        :timer.tc(fn ->
-          ExOwm.current_weather(Location.by_city("Warsaw"),
-            req_options: [retry_delay: fn _attempt -> :timer.seconds(5) end]
-          )
-        end)
+        :timer.tc(fn -> ExOwm.current_weather(Location.by_city("Warsaw")) end)
 
       assert {:error, :unknown_api_response, %{status: 503}} = result
       assert length(owm_requests()) == 4
+      # Req's default backoff would take more than 6 seconds
       assert elapsed_us < 1_000_000
     end
 
